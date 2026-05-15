@@ -80,8 +80,15 @@ def create_app() -> FastAPI:
 
     @app.get("/health")
     async def health(request: Request):
-        db_status = "connected" if getattr(request.app.state, "db_pool", None) else "mock"
-        return {"status": "ok", "service": "banco-demo", "db": db_status}
+        pool = getattr(request.app.state, "db_pool", None)
+        repo = getattr(request.app.state, "db_repo", None)
+        db_status = "connected" if pool else "mock"
+        return {
+            "status": "ok",
+            "service": "banco-demo",
+            "db": db_status,
+            "repo": type(repo).__name__ if repo else "MockProductRepository(fallback)",
+        }
 
     @app.exception_handler(Exception)
     async def global_exception_handler(request: Request, exc: Exception):

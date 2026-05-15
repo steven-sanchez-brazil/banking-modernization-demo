@@ -17,7 +17,7 @@ def _error_xml(correlation_id: str, code: str, description: str) -> str:
     return build_soap_response(resp, {})
 
 
-async def handle_soap(xml_bytes: bytes, correlation_id: str) -> tuple[str, int]:
+async def handle_soap(xml_bytes: bytes, correlation_id: str, repo=None) -> tuple[str, int]:
     """Validate → parse → transform → call Lambda 2 → build SOAP response. Always returns HTTP 200."""
     ok, error_msg = validate_soap_request(xml_bytes)
     if not ok:
@@ -33,7 +33,7 @@ async def handle_soap(xml_bytes: bytes, correlation_id: str) -> tuple[str, int]:
     from lambda_products.handler.products_handler import handle
 
     loop = asyncio.get_event_loop()
-    lambda2_response = await loop.run_in_executor(None, handle, payload)
+    lambda2_response = await loop.run_in_executor(None, handle, payload, repo)
 
     response_dict = build_soap_response_dict(lambda2_response, soap_message_id)
     xml_str = build_soap_response(response_dict, {})

@@ -33,8 +33,9 @@ async def soap_legacy(request: Request):
 
     body_bytes = await request.body()
     correlation_id = request.state.correlation_id
+    repo = getattr(request.app.state, "db_repo", None)
 
     from lambda_soap_adapter.handler.soap_handler import handle_soap
 
-    xml_str, http_code = await handle_soap(body_bytes, correlation_id)
+    xml_str, http_code = await handle_soap(body_bytes, correlation_id, repo=repo)
     return FastAPIResponse(content=xml_str, media_type="text/xml", status_code=http_code)

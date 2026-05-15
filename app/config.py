@@ -37,8 +37,7 @@ class Settings(BaseSettings):
             f"port={self.postgres_port} "
             f"dbname={self.postgres_db} "
             f"user={self.postgres_user} "
-            f"password={self.postgres_password} "
-            f"options=-c search_path={self.postgres_schema}"
+            f"password={self.postgres_password}"
         )
 
     @property
