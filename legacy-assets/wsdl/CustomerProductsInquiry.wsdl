@@ -1,0 +1,27 @@
+<wsdl:definitions targetNamespace="http://demo.bank/services/customers/customerproductsinquiry/v1/definitions"
+                  xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/"
+                  xmlns:tns="http://demo.bank/services/customers/customerproductsinquiry/v1/definitions"
+                  xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/"
+                  xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+                  xmlns:sch="http://demo.bank/services/customers/customerproductsinquiry/v1/schemas">
+    <wsdl:types>
+        <xsd:schema targetNamespace="http://demo.bank/services/customers/customerproductsinquiry/v1/definitions">
+            <xsd:import namespace="http://demo.bank/services/customers/customerproductsinquiry/v1/schemas"
+                        schemaLocation="../schemas/CustomerProductsInquirySchema.xsd"/>
+        </xsd:schema>
+    </wsdl:types>
+
+    <wsdl:message name="CustomerProductsInquiryInMsg">
+        <wsdl:part element="sch:getCustomerProductsInquiryRq" name="Request"/>
+    </wsdl:message>
+    <wsdl:message name="CustomerProductsInquiryOutMsg">
+        <wsdl:part element="sch:getCustomerProductsInquiryRs" name="Response"/>
+    </wsdl:message>
+
+    <wsdl:portType name="CustomerProductsInquiryPortType">
+        <wsdl:operation name="getCustomerProductsInquiry">
+            <wsdl:input message="tns:CustomerProductsInquiryInMsg"/>
+            <wsdl:output message="tns:CustomerProductsInquiryOutMsg"/>
+        </wsdl:operation>
+    </wsdl:portType>
+</wsdl:definitions>

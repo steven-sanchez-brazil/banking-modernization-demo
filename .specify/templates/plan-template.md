@@ -31,7 +31,39 @@
 
 *GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
 
-[Gates determined based on constitution file]
+Validate the plan against `.specify/memory/constitution.md` v1.1.0. Mark each
+gate PASS / FAIL / N/A and link the evidence (file, ADR) in the plan:
+
+- [ ] **I. Clean Architecture**: Capas Presentation / Domain / Data
+      identificadas. Domain no depende de framework, SDK ni motor de BD.
+      Capa anticorrupción presente si hay integración con core legacy
+      SOAP/OSB.
+- [ ] **II. Errores tipados**: No se planifican excepciones para flujo;
+      resultados tipados desde la capa Data. Códigos HTTP restringidos a
+      200/400/401/403/404/500 con la estructura `{ "error", "code" }`.
+- [ ] **III. Seguridad bancaria**: Ningún dato sensible (contraseñas,
+      tokens, números de producto, datos demográficos, fechas de
+      vencimiento, correos, teléfonos) en logs o respuestas. Configuración
+      por variables de entorno. TLS en comunicaciones.
+- [ ] **IV. Observabilidad**: Logs JSON con `correlationId`, `timestamp`,
+      `level`, `message`, `service`. `MessageID` de WS-Addressing propagado
+      como correlation-id. OpenTelemetry instrumentado.
+- [ ] **V. Calidad de código**: Plan contempla cobertura ≥ 80%, límites de
+      líneas (archivo ≤ 500, función ≤ 30), complejidad ≤ 15, duplicación
+      ≤ 5%.
+- [ ] **VI. Testing**: Tests unitarios para Domain, integración para
+      servicios externos, mocking de dependencias, estructura mirror.
+- [ ] **VII. Documentación**: OpenAPI 3.1 actualizado para cada API
+      expuesta; README de repositorio cubre propósito / setup / ejecución
+      / despliegue.
+- [ ] **VIII. TDD**: El plan describe explícitamente el orden Red → Green
+      → Refactor para la lógica de Domain y para los contratos HTTP
+      expuestos (tests de contrato escritos antes de los handlers). Tareas
+      generadas por `/speckit-tasks` colocan los tests antes de la
+      implementación correspondiente.
+
+Cualquier FAIL requiere ADR registrado en `Complexity Tracking` con
+justificación, alternativas y consecuencias.
 
 ## Project Structure
 

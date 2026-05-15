@@ -1,0 +1,29 @@
+<schema targetNamespace="http://demo.bank/common/v1/schemas"
+        elementFormDefault="qualified"
+        xmlns="http://www.w3.org/2001/XMLSchema"
+        xmlns:tns="http://demo.bank/common/v1/schemas">
+
+    <complexType name="HeaderRequest_Type">
+        <sequence>
+            <element name="MessageId"   type="string"   minOccurs="1" maxOccurs="1"/>
+            <element name="Channel"     type="string"   minOccurs="1" maxOccurs="1"/>
+            <element name="RequestDate" type="dateTime" minOccurs="1" maxOccurs="1"/>
+            <element name="ConsumerApp" type="string"   minOccurs="0" maxOccurs="1"/>
+        </sequence>
+    </complexType>
+
+    <complexType name="HeaderResponse_Type">
+        <sequence>
+            <element name="MessageId"    type="string"          minOccurs="1" maxOccurs="1"/>
+            <element name="ResponseDate" type="dateTime"        minOccurs="1" maxOccurs="1"/>
+            <element name="Status"       type="tns:Status_Type" minOccurs="1" maxOccurs="1"/>
+        </sequence>
+    </complexType>
+
+    <complexType name="Status_Type">
+        <sequence>
+            <element name="Code"        type="string" minOccurs="1" maxOccurs="1"/>
+            <element name="Description" type="string" minOccurs="1" maxOccurs="1"/>
+        </sequence>
+    </complexType>
+</schema>

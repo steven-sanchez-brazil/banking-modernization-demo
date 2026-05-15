@@ -1,0 +1,28 @@
+<wsdl:definitions name="CustomerProductsInquiry_soap"
+                  targetNamespace="http://demo.bank/services/customers/customerproductsinquiry/v1/definitions"
+                  xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/"
+                  xmlns:tns="http://demo.bank/services/customers/customerproductsinquiry/v1/definitions"
+                  xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/"
+                  xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+    <wsdl:import location="CustomerProductsInquiry.wsdl"
+                 namespace="http://demo.bank/services/customers/customerproductsinquiry/v1/definitions"/>
+
+    <wsdl:binding name="CustomerProductsInquiryBinding" type="tns:CustomerProductsInquiryPortType">
+        <soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>
+        <wsdl:operation name="getCustomerProductsInquiry">
+            <soap:operation soapAction="getCustomerProductsInquiry"/>
+            <wsdl:input>
+                <soap:body use="literal"/>
+            </wsdl:input>
+            <wsdl:output>
+                <soap:body use="literal"/>
+            </wsdl:output>
+        </wsdl:operation>
+    </wsdl:binding>
+
+    <wsdl:service name="CustomerProductsInquiryService">
+        <wsdl:port binding="tns:CustomerProductsInquiryBinding" name="CustomerProductsInquiryPort">
+            <soap:address location="http://localhost:7800/ws/customers/CustomerProductsInquiry"/>
+        </wsdl:port>
+    </wsdl:service>
+</wsdl:definitions>

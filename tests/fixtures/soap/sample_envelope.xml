@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<soapenv:Envelope
+  xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/"
+  xmlns:sch="http://demo.bank/services/customers/customerproductsinquiry/v1/schemas"
+  xmlns:comm="http://demo.bank/common/v1/schemas">
+  <soapenv:Header/>
+  <soapenv:Body>
+    <sch:getCustomerProductsInquiryRq>
+      <sch:HeaderRequest>
+        <comm:MessageId>f47ac10b-58cc-4372-a567-0e02b2c3d479</comm:MessageId>
+        <comm:Channel>LEGACY_CHANNEL</comm:Channel>
+        <comm:RequestDate>2026-05-15T10:00:00Z</comm:RequestDate>
+      </sch:HeaderRequest>
+      <sch:CustId>
+        <sch:DocumentType>CC</sch:DocumentType>
+        <sch:DocumentNumber>12345678</sch:DocumentNumber>
+      </sch:CustId>
+    </sch:getCustomerProductsInquiryRq>
+  </soapenv:Body>
+</soapenv:Envelope>

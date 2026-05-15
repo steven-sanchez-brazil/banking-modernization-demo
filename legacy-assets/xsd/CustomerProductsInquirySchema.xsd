@@ -1,0 +1,98 @@
+<schema targetNamespace="http://demo.bank/services/customers/customerproductsinquiry/v1/schemas"
+        elementFormDefault="qualified"
+        xmlns="http://www.w3.org/2001/XMLSchema"
+        xmlns:tns="http://demo.bank/services/customers/customerproductsinquiry/v1/schemas"
+        xmlns:comm="http://demo.bank/common/v1/schemas">
+
+    <import namespace="http://demo.bank/common/v1/schemas" schemaLocation="common/CommonTypes.xsd"/>
+
+    <element name="getCustomerProductsInquiryRq" type="tns:getCustomerProductsInquiryRq_Type"/>
+    <element name="getCustomerProductsInquiryRs" type="tns:getCustomerProductsInquiryRs_Type"/>
+
+    <complexType name="getCustomerProductsInquiryRq_Type">
+        <sequence>
+            <element name="HeaderRequest"            type="comm:HeaderRequest_Type" minOccurs="1" maxOccurs="1"/>
+            <element name="CustId"                   type="tns:CustId_Type"         minOccurs="1" maxOccurs="1"/>
+            <element name="CustomerType"             type="string"                  minOccurs="0" maxOccurs="1"/>
+            <element name="ProductTypes"             type="string"                  minOccurs="0" maxOccurs="unbounded"/>
+            <element name="ProductStatus"            type="string"                  minOccurs="0" maxOccurs="1"/>
+            <element name="IncludePendingActivation" type="boolean"                 minOccurs="0" maxOccurs="1"/>
+            <element name="IncludeBalances"          type="boolean"                 minOccurs="0" maxOccurs="1"/>
+            <element name="Currency"                 type="string"                  minOccurs="0" maxOccurs="1"/>
+        </sequence>
+    </complexType>
+
+    <complexType name="CustId_Type">
+        <sequence>
+            <element name="DocumentType"   type="string" minOccurs="1" maxOccurs="1"/>
+            <element name="DocumentNumber" type="string" minOccurs="1" maxOccurs="1"/>
+        </sequence>
+    </complexType>
+
+    <complexType name="getCustomerProductsInquiryRs_Type">
+        <sequence>
+            <element name="HeaderResponse" type="comm:HeaderResponse_Type" minOccurs="1" maxOccurs="1"/>
+            <element name="Summary"        type="tns:Summary_Type"         minOccurs="0" maxOccurs="1"/>
+            <element name="Products"       type="tns:Product_Type"         minOccurs="0" maxOccurs="unbounded"/>
+        </sequence>
+    </complexType>
+
+    <complexType name="Summary_Type">
+        <sequence>
+            <element name="DocumentNumber" type="string" minOccurs="1" maxOccurs="1"/>
+            <element name="CustomerName"   type="string" minOccurs="1" maxOccurs="1"/>
+            <element name="Segment"        type="string" minOccurs="0" maxOccurs="1"/>
+            <element name="TotalProducts"  type="int"    minOccurs="1" maxOccurs="1"/>
+            <element name="ByType"         type="string" minOccurs="0" maxOccurs="1"/>
+        </sequence>
+    </complexType>
+
+    <!--
+      Flat product type covering every product family. Only the fields relevant to a
+      given ProductType are populated; the rest are left absent. This keeps the
+      contract simple at the cost of looser typing per family.
+    -->
+    <complexType name="Product_Type">
+        <sequence>
+            <element name="ProductType"       type="string"  minOccurs="1" maxOccurs="1"/>
+            <element name="ProductId"         type="string"  minOccurs="1" maxOccurs="1"/>
+            <element name="Status"            type="string"  minOccurs="1" maxOccurs="1"/>
+            <element name="SourceSystem"      type="string"  minOccurs="1" maxOccurs="1"/>
+            <element name="Currency"          type="string"  minOccurs="0" maxOccurs="1"/>
+
+            <!-- Card-specific -->
+            <element name="Brand"             type="string"  minOccurs="0" maxOccurs="1"/>
+            <element name="Last4"             type="string"  minOccurs="0" maxOccurs="1"/>
+            <element name="CreditLimit"       type="decimal" minOccurs="0" maxOccurs="1"/>
+            <element name="UsedBalance"       type="decimal" minOccurs="0" maxOccurs="1"/>
+            <element name="StatementDate"     type="date"    minOccurs="0" maxOccurs="1"/>
+            <element name="LinkedAccount"     type="string"  minOccurs="0" maxOccurs="1"/>
+
+            <!-- Account-specific -->
+            <element name="AccountNumber"     type="string"  minOccurs="0" maxOccurs="1"/>
+            <element name="Balance"           type="decimal" minOccurs="0" maxOccurs="1"/>
+            <element name="AvailableBalance"  type="decimal" minOccurs="0" maxOccurs="1"/>
+            <element name="OverdraftLimit"    type="decimal" minOccurs="0" maxOccurs="1"/>
+
+            <!-- Loan-specific -->
+            <element name="OriginalAmount"      type="decimal" minOccurs="0" maxOccurs="1"/>
+            <element name="OutstandingBalance"  type="decimal" minOccurs="0" maxOccurs="1"/>
+            <element name="InstallmentsTotal"   type="int"     minOccurs="0" maxOccurs="1"/>
+            <element name="InstallmentsPaid"    type="int"     minOccurs="0" maxOccurs="1"/>
+            <element name="NextDueDate"         type="date"    minOccurs="0" maxOccurs="1"/>
+
+            <!-- CDT-specific -->
+            <element name="DepositAmount"       type="decimal" minOccurs="0" maxOccurs="1"/>
+            <element name="AnnualRate"          type="decimal" minOccurs="0" maxOccurs="1"/>
+            <element name="OpenedAt"            type="date"    minOccurs="0" maxOccurs="1"/>
+            <element name="MaturityDate"        type="date"    minOccurs="0" maxOccurs="1"/>
+
+            <!-- Loyalty-specific -->
+            <element name="ProgramName"         type="string"  minOccurs="0" maxOccurs="1"/>
+            <element name="MilesBalance"        type="long"    minOccurs="0" maxOccurs="1"/>
+            <element name="MilesValueCop"       type="decimal" minOccurs="0" maxOccurs="1"/>
+            <element name="LinkedCardLast4"     type="string"  minOccurs="0" maxOccurs="1"/>
+            <element name="LastAccrualDate"     type="date"    minOccurs="0" maxOccurs="1"/>
+        </sequence>
+    </complexType>
+</schema>

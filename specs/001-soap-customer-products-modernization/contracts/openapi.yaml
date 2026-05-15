@@ -1,0 +1,489 @@
+openapi: "3.1.0"
+
+info:
+  title: Customer Products Inquiry API
+  version: "1.0.0"
+  description: |
+    Modernización de `CustomerProductsInquiryService` (SOAP/OSB) como API REST.
+
+    **Notas de seguridad (demo)**:
+    - Los campos `DocumentNumber`, `CustomerName`, `AccountNumber`, `ProductId`,
+      `Last4`, `LinkedAccount`, `LinkedCardLast4` y todas las fechas de vencimiento
+      de productos se enmascaran en logs (`***`). Nunca se imprimen en texto plano.
+    - El endpoint `/soap/legacy` preserva el wire-format XML del WSDL original
+      para compatibilidad con consumidores SOAP durante la transición.
+
+    **Postura demo**: autenticación vía header `Authorization: Bearer <token>`
+    validado contra variable de entorno `DEMO_AUTH_TOKEN`. En producción se
+    reemplazará por OAuth2 / mTLS (deferred-to-ADR).
+
+servers:
+  - url: http://localhost:8000
+    description: Servidor local (docker compose up)
+
+tags:
+  - name: products
+    description: Consulta unificada de productos por cliente
+  - name: soap-compat
+    description: Endpoint SOAP-compatible (wire-format XML legacy)
+
+paths:
+  /api/v1/customers/products/inquiry:
+    post:
+      operationId: getCustomerProducts
+      tags: [products]
+      summary: Consulta unificada de productos del cliente
+      description: |
+        Retorna el portafolio completo de productos bancarios de un cliente
+        identificado por tipo y número de documento. Equivalente funcional de la
+        operación SOAP `getCustomerProductsInquiry`.
+
+        El body usa **PascalCase** idéntico a los elementos del XSD original,
+        para paridad directa en los tests SOAP↔REST (sin traducción de nombres).
+
+        `DocumentNumber` se transporta en el body (no en la URL) para evitar
+        exposición de PII en access logs de infraestructura.
+      security:
+        - BearerDemo: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CustomerProductsInquiryRequest"
+            example:
+              HeaderRequest:
+                MessageId: "f47ac10b-58cc-4372-a567-0e02b2c3d479"
+                Channel: "MOBILE"
+                RequestDate: "2026-05-15T10:00:00Z"
+                ConsumerApp: "BancaMovil"
+              CustId:
+                DocumentType: "CC"
+                DocumentNumber: "12345678"
+              CustomerType: "PERSONAL"
+              ProductTypes: ["CARD", "ACCOUNT"]
+              ProductStatus: "ACTIVE"
+              IncludePendingActivation: false
+              IncludeBalances: true
+              Currency: "COP"
+      responses:
+        "200":
+          description: |
+            Consulta exitosa. `HeaderResponse.Status.Code` puede ser `SUCCESS`
+            o `PARTIAL_SUCCESS` (algún core degradado pero respuesta parcial disponible).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomerProductsInquiryResponse"
+              examples:
+                success_full:
+                  summary: Cliente con todas las familias
+                  value:
+                    HeaderResponse:
+                      MessageId: "f47ac10b-58cc-4372-a567-0e02b2c3d479"
+                      ResponseDate: "2026-05-15T10:00:01Z"
+                      Status:
+                        Code: "SUCCESS"
+                        Description: "Operación exitosa"
+                partial_success:
+                  summary: Core CDT degradado
+                  value:
+                    HeaderResponse:
+                      MessageId: "f47ac10b-58cc-4372-a567-0e02b2c3d479"
+                      ResponseDate: "2026-05-15T10:00:01Z"
+                      Status:
+                        Code: "PARTIAL_SUCCESS"
+                        Description: "Respuesta parcial — core(s) degradados: CORE_CDT"
+                    Summary:
+                      DocumentNumber: "***"
+                      CustomerName: "***"
+                      Segment: "PERSONAL"
+                      TotalProducts: 2
+                      ByType: "CARD:1,ACCOUNT:1"
+                    Products:
+                      - ProductType: "CARD"
+                        ProductId: "***"
+                        Status: "ACTIVE"
+                        SourceSystem: "CORE_CARDS"
+                        Currency: "COP"
+                        Brand: "VISA"
+                        Last4: "***"
+                        CreditLimit: null
+                        UsedBalance: null
+        "400":
+          description: Request inválido — `DocumentType` no soportado, campos requeridos ausentes.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error: "DocumentType 'XX' no soportado. Valores válidos: CC, CE, NIT, PAS"
+                code: "VALIDATION_ERROR"
+        "401":
+          description: Token de autenticación ausente o inválido.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error: "Token de autenticación requerido"
+                code: "UNAUTHORIZED"
+        "404":
+          description: Cliente no encontrado con el documento proporcionado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error: "Cliente no encontrado para el documento proporcionado"
+                code: "NOT_FOUND"
+        "500":
+          description: Error técnico interno o timeout global de todos los cores.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error: "Timeout global excedido consultando cores de productos"
+                code: "TIMEOUT"
+
+  /soap/legacy:
+    post:
+      operationId: soapLegacyPassthrough
+      tags: [soap-compat]
+      summary: Endpoint SOAP-compatible (wire-format XML legacy)
+      description: |
+        Acepta el envelope SOAP 1.1 del `CustomerProductsInquiryService` original
+        (`soapAction: getCustomerProductsInquiry`, namespace
+        `http://demo.bank/services/customers/customerproductsinquiry/v1/definitions`).
+
+        El wire-format XML de entrada y salida es **byte-compatible** con el WSDL
+        original. Los consumidores SOAP existentes pueden apuntar a este endpoint
+        sin modificación.
+
+        **Siempre retorna HTTP 200** (patrón OSB legacy); los errores se comunican
+        via `HeaderResponse.Status.Code` en el body XML.
+      security:
+        - BearerDemo: []
+      requestBody:
+        required: true
+        content:
+          text/xml:
+            schema:
+              type: string
+              description: |
+                SOAP Envelope 1.1 con `getCustomerProductsInquiryRq` en el body.
+                Validado contra `legacy-assets/xsd/CustomerProductsInquirySchema.xsd`.
+            example: |
+              <?xml version="1.0" encoding="UTF-8"?>
+              <soapenv:Envelope
+                xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/"
+                xmlns:sch="http://demo.bank/services/customers/customerproductsinquiry/v1/schemas"
+                xmlns:comm="http://demo.bank/common/v1/schemas">
+                <soapenv:Header/>
+                <soapenv:Body>
+                  <sch:getCustomerProductsInquiryRq>
+                    <comm:HeaderRequest>
+                      <comm:MessageId>f47ac10b-58cc-4372-a567-0e02b2c3d479</comm:MessageId>
+                      <comm:Channel>LEGACY_CHANNEL</comm:Channel>
+                      <comm:RequestDate>2026-05-15T10:00:00Z</comm:RequestDate>
+                    </comm:HeaderRequest>
+                    <sch:CustId>
+                      <sch:DocumentType>CC</sch:DocumentType>
+                      <sch:DocumentNumber>12345678</sch:DocumentNumber>
+                    </sch:CustId>
+                  </sch:getCustomerProductsInquiryRq>
+                </soapenv:Body>
+              </soapenv:Envelope>
+      responses:
+        "200":
+          description: |
+            Respuesta SOAP con `getCustomerProductsInquiryRs`. Siempre HTTP 200;
+            verificar `HeaderResponse.Status.Code` para el resultado de negocio.
+          content:
+            text/xml:
+              schema:
+                type: string
+                description: SOAP Envelope con `getCustomerProductsInquiryRs` en el body.
+
+components:
+  securitySchemes:
+    BearerDemo:
+      type: http
+      scheme: bearer
+      description: |
+        **Demo**: token estático configurado en la variable de entorno `DEMO_AUTH_TOKEN`.
+        En producción se reemplaza por OAuth2 / JWT corporativo (deferred-to-ADR).
+
+  schemas:
+    HeaderRequest:
+      type: object
+      required: [MessageId, Channel, RequestDate]
+      properties:
+        MessageId:
+          type: string
+          format: uuid
+          description: Correlador de invocación. Propagado end-to-end en logs y trazas.
+        Channel:
+          type: string
+          example: "MOBILE"
+        RequestDate:
+          type: string
+          format: date-time
+        ConsumerApp:
+          type: string
+          nullable: true
+          example: "BancaMovil"
+
+    CustId:
+      type: object
+      required: [DocumentType, DocumentNumber]
+      description: |
+        ⚠ Datos sensibles — `DocumentNumber` se enmascara en todos los logs.
+      properties:
+        DocumentType:
+          type: string
+          enum: [CC, CE, NIT, PAS]
+        DocumentNumber:
+          type: string
+          description: Número del documento. PII — enmascarado en logs como `***`.
+
+    CustomerProductsInquiryRequest:
+      type: object
+      required: [HeaderRequest, CustId]
+      properties:
+        HeaderRequest:
+          $ref: "#/components/schemas/HeaderRequest"
+        CustId:
+          $ref: "#/components/schemas/CustId"
+        CustomerType:
+          type: string
+          nullable: true
+          enum: [PERSONAL, PREMIUM, PYME]
+        ProductTypes:
+          type: array
+          items:
+            type: string
+            enum: [CREDIT_CARD, DEBIT_CARD, SAVINGS_ACCOUNT, CHECKING_ACCOUNT, LOAN, CDT, LOYALTY_PROGRAM]
+          description: |
+            Vacío = retornar todas las familias. Los valores son los tipos
+            del SP `fn_get_customer_products` (fuente de verdad).
+        ProductStatus:
+          type: string
+          nullable: true
+          enum: [ACTIVE, BLOCKED, INACTIVE, PENDING_ACTIVATION]
+        IncludePendingActivation:
+          type: boolean
+          default: false
+        IncludeBalances:
+          type: boolean
+          default: true
+          description: |
+            Si es `false`, los campos monetarios (Balance, CreditLimit, etc.)
+            se omiten de cada producto.
+        Currency:
+          type: string
+          nullable: true
+          description: |
+            Preferencia de visualización de divisa. Los productos en otras divisas
+            se incluyen igualmente con su divisa original (no es un filtro de exclusión).
+
+    Status:
+      type: object
+      required: [Code, Description]
+      properties:
+        Code:
+          type: string
+          enum: [SUCCESS, NOT_FOUND, VALIDATION_ERROR, SYSTEM_ERROR, TIMEOUT]
+          description: |
+            PARTIAL_SUCCESS eliminado: el SP `fn_get_customer_products` devuelve
+            todo o lanza excepción; no hay degradación parcial a nivel de Lambda.
+        Description:
+          type: string
+
+    HeaderResponse:
+      type: object
+      required: [MessageId, ResponseDate, Status]
+      properties:
+        MessageId:
+          type: string
+          description: Echo del `MessageId` del request.
+        ResponseDate:
+          type: string
+          format: date-time
+        Status:
+          $ref: "#/components/schemas/Status"
+
+    Summary:
+      type: object
+      required: [DocumentNumber, CustomerName, TotalProducts]
+      description: ⚠ `DocumentNumber` y `CustomerName` son PII — enmascarados en logs.
+      properties:
+        DocumentNumber:
+          type: string
+          description: Siempre `***` en logs y trazas.
+        CustomerName:
+          type: string
+          description: Siempre `***` en logs y trazas.
+        Segment:
+          type: string
+          nullable: true
+        TotalProducts:
+          type: integer
+          minimum: 0
+        ByType:
+          type: string
+          nullable: true
+          example: "CREDIT_CARD:2,SAVINGS_ACCOUNT:1"
+
+    Product:
+      type: object
+      required: [ProductType, ProductId, Status, SourceSystem]
+      description: |
+        Estructura plana que cubre las 5 familias. Sólo los campos de la familia
+        del producto están presentes; el resto son null / ausentes.
+        ⚠ `ProductId`, `AccountNumber`, `Last4`, `LinkedAccount`, `LinkedCardLast4`
+        y todas las fechas de vencimiento son sensibles — enmascarados en logs.
+      properties:
+        ProductType:
+          type: string
+          enum: [CREDIT_CARD, DEBIT_CARD, SAVINGS_ACCOUNT, CHECKING_ACCOUNT, LOAN, CDT, LOYALTY_PROGRAM]
+          description: Valor devuelto por `fn_get_customer_products` (fuente de verdad).
+        ProductId:
+          type: string
+          description: Globalmente único en la respuesta. Enmascarado en logs.
+        Status:
+          type: string
+          enum: [ACTIVE, BLOCKED, INACTIVE, PENDING_ACTIVATION]
+        SourceSystem:
+          type: string
+        Currency:
+          type: string
+          nullable: true
+        # CARD
+        Brand:
+          type: string
+          nullable: true
+        Last4:
+          type: string
+          nullable: true
+          description: Enmascarado en logs.
+        CreditLimit:
+          type: number
+          nullable: true
+          description: Omitido si `IncludeBalances=false`. Enmascarado en logs.
+        UsedBalance:
+          type: number
+          nullable: true
+          description: Omitido si `IncludeBalances=false`.
+        StatementDate:
+          type: string
+          format: date
+          nullable: true
+          description: Fecha de corte. Enmascarada en logs (fecha de vencimiento).
+        LinkedAccount:
+          type: string
+          nullable: true
+          description: Número de cuenta vinculada. Enmascarado en logs.
+        # ACCOUNT
+        AccountNumber:
+          type: string
+          nullable: true
+          description: Enmascarado en logs.
+        Balance:
+          type: number
+          nullable: true
+          description: Omitido si `IncludeBalances=false`.
+        AvailableBalance:
+          type: number
+          nullable: true
+          description: Omitido si `IncludeBalances=false`.
+        OverdraftLimit:
+          type: number
+          nullable: true
+        # LOAN
+        OriginalAmount:
+          type: number
+          nullable: true
+        OutstandingBalance:
+          type: number
+          nullable: true
+          description: Omitido si `IncludeBalances=false`.
+        InstallmentsTotal:
+          type: integer
+          nullable: true
+        InstallmentsPaid:
+          type: integer
+          nullable: true
+        NextDueDate:
+          type: string
+          format: date
+          nullable: true
+          description: Enmascarada en logs (fecha de vencimiento).
+        # CDT
+        DepositAmount:
+          type: number
+          nullable: true
+          description: Omitido si `IncludeBalances=false`.
+        AnnualRate:
+          type: number
+          nullable: true
+        OpenedAt:
+          type: string
+          format: date
+          nullable: true
+          description: Enmascarada en logs.
+        MaturityDate:
+          type: string
+          format: date
+          nullable: true
+          description: Enmascarada en logs (fecha de vencimiento).
+        # MILES
+        ProgramName:
+          type: string
+          nullable: true
+        MilesBalance:
+          type: integer
+          format: int64
+          nullable: true
+        MilesValueCop:
+          type: number
+          nullable: true
+        LinkedCardLast4:
+          type: string
+          nullable: true
+          description: Enmascarada en logs.
+        LastAccrualDate:
+          type: string
+          format: date
+          nullable: true
+          description: Enmascarada en logs.
+
+    CustomerProductsInquiryResponse:
+      type: object
+      required: [HeaderResponse]
+      properties:
+        HeaderResponse:
+          $ref: "#/components/schemas/HeaderResponse"
+        Summary:
+          $ref: "#/components/schemas/Summary"
+          nullable: true
+        Products:
+          type: array
+          items:
+            $ref: "#/components/schemas/Product"
+
+    ErrorResponse:
+      type: object
+      required: [error, code]
+      description: Estructura estándar de error REST (Principio II de la constitución).
+      properties:
+        error:
+          type: string
+          description: Descripción legible del error. Sin datos sensibles.
+        code:
+          type: string
+          enum: [VALIDATION_ERROR, UNAUTHORIZED, NOT_FOUND, SYSTEM_ERROR, TIMEOUT]
+          description: |
+            `NOT_FOUND` se origina en SQLSTATE P0002 del SP.
+            `SYSTEM_ERROR` cubre cualquier otro error de BD o infraestructura.
