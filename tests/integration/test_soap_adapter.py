@@ -2,14 +2,26 @@
 from pathlib import Path
 
 import pytest
-import xmltodict
 from httpx import AsyncClient
+from lxml import etree
 
 FIXTURE_DIR = Path(__file__).parent.parent / "fixtures" / "soap"
 SAMPLE_ENVELOPE = (FIXTURE_DIR / "sample_envelope.xml").read_bytes()
 
 _DEMO_TOKEN = "demo-token-local"
 _SOAP_URL = "/soap/legacy"
+
+_NS = {
+    "env": "http://schemas.xmlsoap.org/soap/envelope/",
+    "sch": "http://demo.bank/services/customers/customerproductsinquiry/v1/schemas",
+    "comm": "http://demo.bank/common/v1/schemas",
+}
+
+
+def _parse_rs(xml_text: str):
+    root = etree.fromstring(xml_text.encode())
+    matches = root.xpath("//sch:getCustomerProductsInquiryRs", namespaces=_NS)
+    return matches[0] if matches else None
 
 
 @pytest.fixture
@@ -34,17 +46,9 @@ async def test_soap_endpoint_echoes_message_id(test_client: AsyncClient, auth_he
         content=SAMPLE_ENVELOPE,
         headers={**auth_headers, "Content-Type": "text/xml"},
     )
-    parsed = xmltodict.parse(response.text)
-    envelope = parsed.get("soapenv:Envelope", parsed.get("Envelope", {}))
-    body = envelope.get("soapenv:Body", envelope.get("Body", {}))
-    rs = None
-    for key, val in body.items():
-        if "getCustomerProductsInquiryRs" in key:
-            rs = val
-            break
+    rs = _parse_rs(response.text)
     assert rs is not None, "Response element not found in SOAP body"
-    header = rs.get("sch:HeaderResponse", rs.get("comm:HeaderResponse", rs.get("HeaderResponse", {})))
-    message_id = header.get("comm:MessageId", header.get("MessageId"))
+    message_id = rs.xpath("string(sch:HeaderResponse/comm:MessageId)", namespaces=_NS)
     assert message_id == "f47ac10b-58cc-4372-a567-0e02b2c3d479"
 
 
@@ -55,19 +59,10 @@ async def test_soap_endpoint_returns_success_status(test_client: AsyncClient, au
         content=SAMPLE_ENVELOPE,
         headers={**auth_headers, "Content-Type": "text/xml"},
     )
-    parsed = xmltodict.parse(response.text)
-    envelope = parsed.get("soapenv:Envelope", parsed.get("Envelope", {}))
-    body = envelope.get("soapenv:Body", envelope.get("Body", {}))
-    rs = None
-    for key, val in body.items():
-        if "getCustomerProductsInquiryRs" in key:
-            rs = val
-            break
+    rs = _parse_rs(response.text)
     assert rs is not None
-    header = rs.get("sch:HeaderResponse", rs.get("comm:HeaderResponse", rs.get("HeaderResponse", {})))
-    status = header.get("comm:Status", header.get("Status", {}))
-    code = status.get("comm:Code", status.get("Code"))
-    assert code == "SUCCESS"
+    code = rs.xpath("string(sch:HeaderResponse/comm:Status/comm:Code)", namespaces=_NS)
+    assert code == "OK"
 
 
 @pytest.mark.asyncio
@@ -77,18 +72,9 @@ async def test_soap_endpoint_returns_products_for_cc_12345678(test_client: Async
         content=SAMPLE_ENVELOPE,
         headers={**auth_headers, "Content-Type": "text/xml"},
     )
-    parsed = xmltodict.parse(response.text, force_list=("sch:Products",))
-    envelope = parsed.get("soapenv:Envelope", parsed.get("Envelope", {}))
-    body = envelope.get("soapenv:Body", envelope.get("Body", {}))
-    rs = None
-    for key, val in body.items():
-        if "getCustomerProductsInquiryRs" in key:
-            rs = val
-            break
+    rs = _parse_rs(response.text)
     assert rs is not None
-    products = rs.get("sch:Products", rs.get("Products", []))
-    if isinstance(products, dict):
-        products = [products]
+    products = rs.xpath("sch:Products", namespaces=_NS)
     assert len(products) >= 1
 
 

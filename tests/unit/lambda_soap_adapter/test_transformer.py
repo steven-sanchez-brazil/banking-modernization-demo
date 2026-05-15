@@ -22,6 +22,8 @@ _SAMPLE_LAMBDA2_RESPONSE = {
         "DocumentNumber": "12345678",
         "CustomerName": "Juan Pérez",
         "TotalProducts": 2,
+        "Segment": "PREMIUM",
+        "ByType": "CREDIT_CARD:1,SAVINGS_ACCOUNT:1",
     },
     "Products": [
         {
@@ -29,12 +31,14 @@ _SAMPLE_LAMBDA2_RESPONSE = {
             "ProductId": "CC-001",
             "Status": "ACTIVE",
             "SourceSystem": "CORE_BANK",
+            "CreditLimit": 10000000.0,
         },
         {
             "ProductType": "SAVINGS_ACCOUNT",
             "ProductId": "SA-001",
             "Status": "ACTIVE",
             "SourceSystem": "CORE_BANK",
+            "Balance": 5000000.5,
         },
         {
             "ProductType": "DEBIT_CARD",
@@ -76,44 +80,70 @@ def test_build_response_dict_echoes_message_id():
     assert result["HeaderResponse"]["MessageId"] == "my-correlation-id"
 
 
-def test_round_trip_xml_preserves_namespace():
-    body_dict = parse_soap_body(VALID_XML)
-    xml_out = build_soap_response({"test": "value"}, {})
-    assert "soapenv" in xml_out or "Envelope" in xml_out
+# ── Namespace / wire format ────────────────────────────────────────────────────
+
+def test_response_xml_uses_soap_env_prefix():
+    xml_out = build_soap_response({"HeaderResponse": {}}, {})
+    assert "SOAP-ENV:Envelope" in xml_out
 
 
-def test_sp_type_credit_card_maps_to_card():
+def test_response_xml_uses_ns3_for_schema_elements():
     result = build_soap_response_dict(_SAMPLE_LAMBDA2_RESPONSE, "cid")
-    product_types = {p["ProductType"] for p in result["Products"]}
-    assert "CARD" in product_types
-    assert "CREDIT_CARD" not in product_types
+    xml_out = build_soap_response(result, {})
+    assert "ns3:getCustomerProductsInquiryRs" in xml_out
+    assert "ns3:HeaderResponse" in xml_out
 
 
-def test_sp_type_debit_card_maps_to_card():
+def test_response_xml_uses_ns2_for_common_elements():
     result = build_soap_response_dict(_SAMPLE_LAMBDA2_RESPONSE, "cid")
-    # Both CREDIT_CARD and DEBIT_CARD must map to CARD
-    card_products = [p for p in result["Products"] if p["ProductType"] == "CARD"]
-    assert len(card_products) == 2
+    xml_out = build_soap_response(result, {})
+    assert "ns2:MessageId" in xml_out
+    assert "ns2:Status" in xml_out
 
 
-def test_sp_type_savings_account_maps_to_account():
+def test_response_xml_ns2_declared_on_inner_element():
     result = build_soap_response_dict(_SAMPLE_LAMBDA2_RESPONSE, "cid")
-    product_types = {p["ProductType"] for p in result["Products"]}
-    assert "ACCOUNT" in product_types
-    assert "SAVINGS_ACCOUNT" not in product_types
+    xml_out = build_soap_response(result, {})
+    assert 'xmlns:ns2="http://demo.bank/common/v1/schemas"' in xml_out
+    assert 'xmlns:ns3="http://demo.bank/services/customers/customerproductsinquiry/v1/schemas"' in xml_out
 
 
-def test_sp_type_checking_account_maps_to_account():
+# ── Status mapping ─────────────────────────────────────────────────────────────
+
+def test_success_status_maps_to_ok():
     result = build_soap_response_dict(_SAMPLE_LAMBDA2_RESPONSE, "cid")
-    account_products = [p for p in result["Products"] if p["ProductType"] == "ACCOUNT"]
-    assert len(account_products) == 2
+    assert result["HeaderResponse"]["Status"]["Code"] == "OK"
 
 
-def test_sp_type_loyalty_program_maps_to_miles():
+def test_success_status_description_includes_count_and_doc():
     result = build_soap_response_dict(_SAMPLE_LAMBDA2_RESPONSE, "cid")
-    product_types = {p["ProductType"] for p in result["Products"]}
-    assert "MILES" in product_types
-    assert "LOYALTY_PROGRAM" not in product_types
+    desc = result["HeaderResponse"]["Status"]["Description"]
+    assert "2" in desc
+    assert "12345678" in desc
+
+
+def test_error_status_passes_through():
+    error_response = {
+        **_SAMPLE_LAMBDA2_RESPONSE,
+        "HeaderResponse": {
+            **_SAMPLE_LAMBDA2_RESPONSE["HeaderResponse"],
+            "Status": {"Code": "NOT_FOUND", "Description": "Cliente no encontrado"},
+        },
+    }
+    result = build_soap_response_dict(error_response, "cid")
+    assert result["HeaderResponse"]["Status"]["Code"] == "NOT_FOUND"
+
+
+# ── ProductType pass-through (legacy SOAP types preserved) ────────────────────
+
+def test_product_types_passed_through_unchanged():
+    result = build_soap_response_dict(_SAMPLE_LAMBDA2_RESPONSE, "cid")
+    product_types = [p["ProductType"] for p in result["Products"]]
+    assert "CREDIT_CARD" in product_types
+    assert "SAVINGS_ACCOUNT" in product_types
+    assert "DEBIT_CARD" in product_types
+    assert "CHECKING_ACCOUNT" in product_types
+    assert "LOYALTY_PROGRAM" in product_types
 
 
 def test_sp_type_loan_unchanged():
@@ -130,6 +160,31 @@ def test_sp_type_cdt_unchanged():
     ]}
     result = build_soap_response_dict(response, "cid")
     assert result["Products"][0]["ProductType"] == "CDT"
+
+
+# ── Monetary formatting ────────────────────────────────────────────────────────
+
+def test_monetary_fields_formatted_two_decimals():
+    result = build_soap_response_dict(_SAMPLE_LAMBDA2_RESPONSE, "cid")
+    xml_out = build_soap_response(result, {})
+    assert "10000000.00" in xml_out
+    assert "5000000.50" in xml_out
+
+
+def test_non_monetary_fields_not_formatted():
+    result = build_soap_response_dict(_SAMPLE_LAMBDA2_RESPONSE, "cid")
+    xml_out = build_soap_response(result, {})
+    assert "ACTIVE" in xml_out
+
+
+# ── Summary element order ──────────────────────────────────────────────────────
+
+def test_summary_segment_appears_before_total_products():
+    result = build_soap_response_dict(_SAMPLE_LAMBDA2_RESPONSE, "cid")
+    xml_out = build_soap_response(result, {})
+    seg_pos = xml_out.index("Segment")
+    total_pos = xml_out.index("TotalProducts")
+    assert seg_pos < total_pos
 
 
 # ── SoapEnvelope / TransformResult model coverage ─────────────────────────────

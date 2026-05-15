@@ -2,14 +2,20 @@
 from pathlib import Path
 
 import pytest
-import xmltodict
 from httpx import AsyncClient
+from lxml import etree
 
 FIXTURE_DIR = Path(__file__).parent.parent / "fixtures" / "soap"
 SAMPLE_ENVELOPE = (FIXTURE_DIR / "sample_envelope.xml").read_bytes()
 
 _TOKEN = "demo-token-local"
 _AUTH = {"Authorization": f"Bearer {_TOKEN}"}
+
+_NS = {
+    "env": "http://schemas.xmlsoap.org/soap/envelope/",
+    "sch": "http://demo.bank/services/customers/customerproductsinquiry/v1/schemas",
+    "comm": "http://demo.bank/common/v1/schemas",
+}
 
 _REST_BODY = {
     "HeaderRequest": {
@@ -27,36 +33,18 @@ _REST_BODY = {
 
 
 def _parse_soap_products(xml_text: str) -> list[dict]:
-    parsed = xmltodict.parse(xml_text, force_list=("sch:Products",))
-    envelope = parsed.get("soapenv:Envelope", parsed.get("Envelope", {}))
-    body = envelope.get("soapenv:Body", envelope.get("Body", {}))
-    rs = None
-    for key, val in body.items():
-        if "getCustomerProductsInquiryRs" in key:
-            rs = val
-            break
-    if rs is None:
-        return []
-    products = rs.get("sch:Products", rs.get("Products", []))
-    if isinstance(products, dict):
-        products = [products]
-    return products or []
+    root = etree.fromstring(xml_text.encode())
+    result = []
+    for prod in root.xpath("//sch:Products", namespaces=_NS):
+        p = {etree.QName(child.tag).localname: child.text for child in prod}
+        result.append(p)
+    return result
 
 
 def _parse_soap_total(xml_text: str) -> int:
-    parsed = xmltodict.parse(xml_text)
-    envelope = parsed.get("soapenv:Envelope", parsed.get("Envelope", {}))
-    body = envelope.get("soapenv:Body", envelope.get("Body", {}))
-    rs = None
-    for key, val in body.items():
-        if "getCustomerProductsInquiryRs" in key:
-            rs = val
-            break
-    if rs is None:
-        return 0
-    summary = rs.get("sch:Summary", rs.get("Summary", {}))
-    total = summary.get("sch:TotalProducts", summary.get("TotalProducts", 0))
-    return int(total)
+    root = etree.fromstring(xml_text.encode())
+    totals = root.xpath("string(//sch:Summary/sch:TotalProducts)", namespaces=_NS)
+    return int(totals) if totals else 0
 
 
 @pytest.mark.asyncio
@@ -99,7 +87,7 @@ async def test_soap_rest_same_product_ids(test_client: AsyncClient):
     soap_products = _parse_soap_products(soap_resp.text)
     rest_products = rest_resp.json().get("Products", [])
 
-    soap_ids = sorted(p.get("sch:ProductId", p.get("ProductId", "")) for p in soap_products)
+    soap_ids = sorted(p.get("ProductId", "") for p in soap_products)
     rest_ids = sorted(p.get("ProductId", "") for p in rest_products)
 
     assert soap_ids == rest_ids, (
@@ -115,7 +103,7 @@ async def test_soap_no_duplicate_product_ids(test_client: AsyncClient):
         headers={**_AUTH, "Content-Type": "text/xml"},
     )
     soap_products = _parse_soap_products(soap_resp.text)
-    ids = [p.get("sch:ProductId", p.get("ProductId", "")) for p in soap_products]
+    ids = [p.get("ProductId", "") for p in soap_products]
     assert len(ids) == len(set(ids)), f"Duplicate ProductId in SOAP response: {ids}"
 
 

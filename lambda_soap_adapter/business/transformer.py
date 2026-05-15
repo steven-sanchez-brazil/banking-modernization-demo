@@ -1,23 +1,12 @@
 """Pure functions: extract REST payload from SOAP dict, build SOAP response dict."""
 from typing import Any
 
-# SP product_type → XSD ProductType mapping (anticorruption layer)
-_SP_TO_XSD_TYPE = {
-    "CREDIT_CARD": "CARD",
-    "DEBIT_CARD": "CARD",
-    "SAVINGS_ACCOUNT": "ACCOUNT",
-    "CHECKING_ACCOUNT": "ACCOUNT",
-    "LOYALTY_PROGRAM": "MILES",
-    # LOAN and CDT pass through unchanged
-}
-
 
 def extract_query_request(soap_dict: dict) -> dict:
     """Extract a products handler-compatible dict from a parsed SOAP envelope."""
     envelope = soap_dict.get("soapenv:Envelope", soap_dict.get("Envelope", {}))
     body = envelope.get("soapenv:Body", envelope.get("Body", {}))
 
-    # The request element may appear under various namespace prefixes after parsing
     rq = None
     for key, val in body.items():
         if "getCustomerProductsInquiryRq" in key:
@@ -56,28 +45,40 @@ def extract_query_request(soap_dict: dict) -> dict:
 
 
 def build_soap_response_dict(lambda2_response: dict, original_correlation_id: str) -> dict:
-    """Build an XML-serializable dict from Lambda 2 response, mapping SP types to XSD types."""
+    """Build an XML-serializable dict from Lambda 2 response.
+
+    Maps internal status codes to SOAP wire codes and preserves original
+    SP product types (CREDIT_CARD, SAVINGS_ACCOUNT, LOYALTY_PROGRAM) as
+    the legacy service returns them.
+    """
     header = lambda2_response.get("HeaderResponse", {})
+    internal_status = header.get("Status", {})
+    summary = lambda2_response.get("Summary")
+    products = lambda2_response.get("Products", [])
+
+    # Map SUCCESS → OK with legacy description format; pass error codes through
+    if internal_status.get("Code") == "SUCCESS":
+        total = summary.get("TotalProducts", 0) if summary else 0
+        doc = summary.get("DocumentNumber", "") if summary else ""
+        soap_status = {
+            "Code": "OK",
+            "Description": f"Returned {total} product(s) for {doc}",
+        }
+    else:
+        soap_status = internal_status
+
     result: dict = {
         "HeaderResponse": {
             "MessageId": original_correlation_id,
             "ResponseDate": header.get("ResponseDate", ""),
-            "Status": header.get("Status", {}),
+            "Status": soap_status,
         },
     }
 
-    summary = lambda2_response.get("Summary")
     if summary:
         result["Summary"] = summary
 
-    products = lambda2_response.get("Products", [])
     if products:
-        mapped_products = []
-        for p in products:
-            product_copy = dict(p)
-            sp_type = product_copy.get("ProductType", "")
-            product_copy["ProductType"] = _SP_TO_XSD_TYPE.get(sp_type, sp_type)
-            mapped_products.append(product_copy)
-        result["Products"] = mapped_products
+        result["Products"] = products
 
     return result
