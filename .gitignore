@@ -11,3 +11,5 @@ dist/
 build/
 .venv/
 venv/
+# conversation transcripts
+20[0-9][0-9]-[0-9][0-9]-[0-9][0-9]-*.txt
